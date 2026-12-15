@@ -58,6 +58,18 @@ const imageOutputFormats = [
   }
 ];
 
+const pdfOutputFormat = {
+  name: "PDF",
+  extension: "pdf",
+  mimeType: "application/pdf",
+  description: "PDF document"
+};
+
+const availableImageOutputFormats = [
+  ...imageOutputFormats,
+  pdfOutputFormat
+];
+
 const formatCatalog = [
   { name: "PDF", category: "Documents", description: "Portable document" },
   { name: "DOCX", category: "Documents", description: "Word document" },
@@ -308,7 +320,7 @@ function renderFormatOptions() {
   if (!item || !isSupportedImage(item)) {
     formatOptions.innerHTML =
       `<p class="no-formats">
-        This file type is not supported yet. We're starting with image conversion.
+        This file type is not supported yet.
       </p>`;
 
     pickerNote.textContent =
@@ -318,9 +330,9 @@ function renderFormatOptions() {
   }
 
   pickerNote.textContent =
-    "Image conversion happens in your browser. Your files are not uploaded.";
+    "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
 
-  const filteredFormats = imageOutputFormats.filter(format =>
+  const filteredFormats = availableImageOutputFormats.filter(format =>
     format.name.toLowerCase().includes(searchTerm) ||
     format.description.toLowerCase().includes(searchTerm)
   );
@@ -353,7 +365,6 @@ function closePicker() {
 
 
 /* Image conversion engine */
-
 async function convertImage(file, outputFormat) {
   const output = imageOutputFormats.find(
     format => format.name === outputFormat
@@ -478,6 +489,123 @@ async function convertImage(file, outputFormat) {
 }
 
 
+/* PDF conversion engine */
+
+async function embedImageForPdf(pdfDoc, file) {
+  const extension = getExtension(file.name);
+
+  // PDF-lib supports PNG directly.
+  if (extension === "PNG") {
+    return await pdfDoc.embedPng(
+      await file.arrayBuffer()
+    );
+  }
+
+  // PDF-lib supports JPG and JPEG directly.
+  if (extension === "JPG" || extension === "JPEG") {
+    return await pdfDoc.embedJpg(
+      await file.arrayBuffer()
+    );
+  }
+
+  // Convert WEBP and BMP to PNG first.
+  if (extension === "WEBP" || extension === "BMP") {
+    if (typeof createImageBitmap !== "function") {
+      throw new Error("Your browser cannot process this image.");
+    }
+
+    const image = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+
+    try {
+      canvas.width = image.width;
+      canvas.height = image.height;
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Could not create the image canvas.");
+      }
+
+      context.drawImage(image, 0, 0);
+
+      const pngBlob = await new Promise((resolve, reject) => {
+        canvas.toBlob(blob => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error("Could not prepare the image for PDF."));
+          }
+        }, "image/png");
+      });
+
+      return await pdfDoc.embedPng(
+        await pngBlob.arrayBuffer()
+      );
+
+    } finally {
+      image.close?.();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+
+  throw new Error("This image format cannot be added to a PDF.");
+}
+
+async function convertImagesToPdf(items) {
+  // Load PDF-lib when it is needed.
+  const { PDFDocument } = await import(
+    "https://esm.sh/pdf-lib@1.17.1"
+  );
+
+  const pdfDoc = await PDFDocument.create();
+
+  for (const item of items) {
+    const embeddedImage = await embedImageForPdf(
+      pdfDoc,
+      item.file
+    );
+
+    // Use portrait or landscape A4 depending on the image.
+    const isLandscape =
+      embeddedImage.width > embeddedImage.height;
+
+    const pageWidth = isLandscape ? 841.89 : 595.28;
+    const pageHeight = isLandscape ? 595.28 : 841.89;
+
+    const page = pdfDoc.addPage([
+      pageWidth,
+      pageHeight
+    ]);
+
+    const margin = 30;
+
+    // Preserve the image's original proportions.
+    const scale = Math.min(
+      (pageWidth - margin * 2) / embeddedImage.width,
+      (pageHeight - margin * 2) / embeddedImage.height
+    );
+
+    const imageWidth = embeddedImage.width * scale;
+    const imageHeight = embeddedImage.height * scale;
+
+    page.drawImage(embeddedImage, {
+      x: (pageWidth - imageWidth) / 2,
+      y: (pageHeight - imageHeight) / 2,
+      width: imageWidth,
+      height: imageHeight
+    });
+  }
+
+  const pdfBytes = await pdfDoc.save();
+
+  return new Blob([pdfBytes], {
+    type: "application/pdf"
+  });
+}
+
+
 /* Results */
 function clearGeneratedResults() {
   generatedResults.forEach(result => {
@@ -493,10 +621,15 @@ function clearGeneratedResults() {
 
 function removeResultsForFile(fileId) {
   generatedResults = generatedResults.filter(result => {
-    if (result.fileId === fileId) {
+    const belongsToFile =
+      result.fileId === fileId ||
+      result.fileIds?.includes(fileId);
+
+    if (belongsToFile) {
       if (result.url) {
         URL.revokeObjectURL(result.url);
       }
+
       return false;
     }
 
@@ -547,6 +680,7 @@ function renderResults() {
 
 
 /* Convert all selected files */
+
 async function convertAllFiles() {
   if (isConverting || convertButton.disabled) return;
 
@@ -560,14 +694,67 @@ async function convertAllFiles() {
   let successful = 0;
   let failed = 0;
 
-  for (let index = 0; index < filesToConvert.length; index++) {
-    const item = filesToConvert[index];
+  // Separate PDF images from normal image conversions.
+  const pdfItems = filesToConvert.filter(
+    item => item.outputFormat === "PDF"
+  );
 
+  const imageItems = filesToConvert.filter(
+    item => item.outputFormat !== "PDF"
+  );
+
+  // Combine all images selected for PDF into one document.
+  if (pdfItems.length > 0) {
     statusMessage.textContent =
-      `Converting ${index + 1} of ${filesToConvert.length}...`;
+      `Combining ${pdfItems.length} images into a PDF...`;
+
+    const pdfFileName = pdfItems.length === 1
+      ? `${pdfItems[0].file.name.replace(/\.[^.]+$/, "")}.pdf`
+      : "converted-images.pdf";
 
     try {
-      const blob = await convertImage(item.file, item.outputFormat);
+      const blob = await convertImagesToPdf(pdfItems);
+      const url = URL.createObjectURL(blob);
+
+      generatedResults.push({
+        fileIds: pdfItems.map(item => item.id),
+        fileName: pdfFileName,
+        format: "PDF",
+        size: blob.size,
+        url
+      });
+
+      successful++;
+
+    } catch (error) {
+      console.error("PDF conversion error:", error);
+
+      generatedResults.push({
+        fileIds: pdfItems.map(item => item.id),
+        fileName: pdfFileName,
+        format: "PDF",
+        error: error.message || "Unknown PDF conversion error"
+      });
+
+      failed++;
+    }
+
+    renderResults();
+  }
+
+  // Handle normal PNG, JPG and WEBP conversions.
+  for (let index = 0; index < imageItems.length; index++) {
+    const item = imageItems[index];
+
+    statusMessage.textContent =
+      `Converting ${index + 1} of ${imageItems.length}...`;
+
+    try {
+      const blob = await convertImage(
+        item.file,
+        item.outputFormat
+      );
+
       const output = imageOutputFormats.find(
         format => format.name === item.outputFormat
       );
@@ -591,6 +778,7 @@ async function convertAllFiles() {
       });
 
       successful++;
+
     } catch (error) {
       generatedResults.push({
         fileId: item.id,
@@ -610,10 +798,10 @@ async function convertAllFiles() {
 
   if (failed === 0) {
     statusMessage.textContent =
-      `Successfully converted ${successful} ${successful === 1 ? "file" : "files"}.`;
+      `Successfully created ${successful} ${successful === 1 ? "file" : "files"}.`;
   } else {
     statusMessage.textContent =
-      `Converted ${successful} files. ${failed} failed.`;
+      `Created ${successful} files. ${failed} conversion jobs failed.`;
   }
 }
 
