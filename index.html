@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Novexis Convert makes converting files simple.">
+  <title>Novexis Convert | Simple File Conversion</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/main.js" defer></script>
+</head>
+<body>
+
+  <header class="site-header">
+    <a href="#" class="logo">Novexis <span>Convert</span></a>
+
+    <nav class="main-nav">
+      <a href="#converter">Converter</a>
+      <a href="#formats">Formats</a>
+      <a href="#about">About</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">A simpler way to convert</p>
+      <h1>Convert anything. <span>Simply.</span></h1>
+      <p class="hero-description">
+        Convert your files into the formats you need, all in one place.
+      </p>
+    </section>
+
+    <section class="converter-section" id="converter">
+
+      <div class="upload-area" id="upload-area" role="button" tabindex="0">
+        <input type="file" id="file-input" multiple hidden>
+
+        <div class="upload-icon">↑</div>
+        <h2>Drop your files here</h2>
+        <p>or click to browse your device</p>
+        <span class="upload-note">Select one or multiple files</span>
+      </div>
+
+      <section class="file-queue" id="file-queue" hidden>
+        <div class="queue-header">
+          <div>
+            <h2>Your files</h2>
+            <span id="file-count">0 files</span>
+          </div>
+
+          <button class="text-button" id="clear-files" type="button">
+            Clear all
+          </button>
+        </div>
+
+        <div class="file-list" id="file-list"></div>
+
+        <div class="queue-footer">
+          <button class="secondary-button" id="add-more-files" type="button">
+            + Add more files
+          </button>
+
+          <button class="primary-button" id="convert-btn" type="button" disabled>
+            Convert files
+          </button>
+        </div>
+      </section>
+
+      <p class="status-message" id="status-message" aria-live="polite"></p>
+
+      <section class="result-section" id="result-section" hidden>
+        <h2>Your converted files</h2>
+        <div id="result-list"></div>
+      </section>
+
+    </section>
+
+    <section class="formats-section" id="formats">
+      <div class="section-heading">
+        <p class="eyebrow">File compatibility</p>
+        <h2>One place for your files</h2>
+        <p>Explore the file categories we plan to support.</p>
+      </div>
+
+      <div class="format-categories">
+        <article class="category-card">
+          <span>📄</span>
+          <h3>Documents</h3>
+          <p>PDF, DOCX, TXT and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>🖼️</span>
+          <h3>Images</h3>
+          <p>PNG, JPG, WEBP and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>🎬</span>
+          <h3>Videos</h3>
+          <p>MP4, MOV, AVI and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>🎵</span>
+          <h3>Audio</h3>
+          <p>MP3, WAV, FLAC and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>📊</span>
+          <h3>Spreadsheets</h3>
+          <p>XLSX, CSV, XLS and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>📽️</span>
+          <h3>Presentations</h3>
+          <p>PPTX, PPT, ODP and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>🗜️</span>
+          <h3>Archives</h3>
+          <p>ZIP, 7Z, TAR and more</p>
+        </article>
+
+        <article class="category-card">
+          <span>📚</span>
+          <h3>E-books</h3>
+          <p>EPUB, MOBI and more</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="about-section" id="about">
+      <p class="eyebrow">About Novexis Convert</p>
+      <h2>File conversion without the hassle.</h2>
+      <p>
+        Novexis Convert is being built to make everyday file conversion
+        straightforward, accessible and easy to use.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <a href="#" class="logo">Novexis <span>Convert</span></a>
+    <p>© 2026 Novexis Labs. All rights reserved.</p>
+  </footer>
+
+  <!-- Format picker -->
+  <div class="modal-backdrop" id="format-picker" hidden>
+    <section class="modal-panel" role="dialog" aria-modal="true"
+      aria-labelledby="format-picker-title">
+
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Output format</p>
+          <h2 id="format-picker-title">Choose a format</h2>
+        </div>
+
+        <button class="modal-close" id="close-format-picker"
+          type="button" aria-label="Close">×</button>
+      </div>
+
+      <input
+        type="search"
+        id="format-search"
+        class="format-search"
+        placeholder="Search formats..."
+        autocomplete="off"
+      >
+
+      <div class="format-categories" id="format-picker-categories"></div>
+
+      <div class="format-options" id="format-options"></div>
+
+      <p class="picker-note">
+        Available conversion options will depend on the file and supported conversion engines.
+      </p>
+    </section>
+  </div>
+
+  <!-- Advanced settings placeholder -->
+  <div class="modal-backdrop" id="settings-modal" hidden>
+    <section class="modal-panel settings-panel" role="dialog"
+      aria-modal="true" aria-labelledby="settings-title">
+
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">File options</p>
+          <h2 id="settings-title">Advanced settings</h2>
+        </div>
+
+        <button class="modal-close" id="close-settings"
+          type="button" aria-label="Close">×</button>
+      </div>
+
+      <p id="settings-file-name" class="settings-file-name"></p>
+
+      <p class="settings-placeholder">
+        Advanced conversion options will be added when the conversion
+        engine for this format is connected.
+      </p>
+    </section>
+  </div>
+
+</body>
+</html>

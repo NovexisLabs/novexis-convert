@@ -1,0 +1,757 @@
+const fileInput = document.getElementById("file-input");
+const uploadArea = document.getElementById("upload-area");
+const fileQueue = document.getElementById("file-queue");
+const fileList = document.getElementById("file-list");
+const fileCount = document.getElementById("file-count");
+const clearFilesButton = document.getElementById("clear-files");
+const addMoreButton = document.getElementById("add-more-files");
+const convertButton = document.getElementById("convert-btn");
+const statusMessage = document.getElementById("status-message");
+
+const formatPicker = document.getElementById("format-picker");
+const formatSearch = document.getElementById("format-search");
+const formatCategories = document.getElementById("format-picker-categories");
+const formatOptions = document.getElementById("format-options");
+const closeFormatPicker = document.getElementById("close-format-picker");
+const pickerNote = document.querySelector(".picker-note");
+
+const settingsModal = document.getElementById("settings-modal");
+const settingsFileName = document.getElementById("settings-file-name");
+const closeSettings = document.getElementById("close-settings");
+
+const resultSection = document.getElementById("result-section");
+const resultList = document.getElementById("result-list");
+
+let selectedFiles = [];
+let generatedResults = [];
+let currentFileId = null;
+let isConverting = false;
+
+const supportedImageInputs = new Set([
+  "PNG",
+  "JPG",
+  "JPEG",
+  "WEBP",
+  "BMP"
+]);
+
+const imageOutputFormats = [
+  {
+    name: "PNG",
+    extension: "png",
+    mimeType: "image/png",
+    description: "PNG image"
+  },
+  {
+    name: "JPG",
+    extension: "jpg",
+    mimeType: "image/jpeg",
+    description: "JPEG image",
+    quality: 0.92
+  },
+  {
+    name: "WEBP",
+    extension: "webp",
+    mimeType: "image/webp",
+    description: "Web image",
+    quality: 0.92
+  }
+];
+
+const formatCatalog = [
+  { name: "PDF", category: "Documents", description: "Portable document" },
+  { name: "DOCX", category: "Documents", description: "Word document" },
+  { name: "DOC", category: "Documents", description: "Word document" },
+  { name: "TXT", category: "Documents", description: "Plain text" },
+
+  { name: "PNG", category: "Images", description: "PNG image" },
+  { name: "JPG", category: "Images", description: "JPEG image" },
+  { name: "WEBP", category: "Images", description: "Web image" },
+
+  { name: "MP3", category: "Audio", description: "MP3 audio" },
+  { name: "WAV", category: "Audio", description: "WAV audio" },
+  { name: "M4A", category: "Audio", description: "MPEG-4 audio" },
+  { name: "AAC", category: "Audio", description: "AAC audio" },
+  { name: "FLAC", category: "Audio", description: "Lossless audio" },
+
+  { name: "MP4", category: "Videos", description: "MP4 video" },
+  { name: "MOV", category: "Videos", description: "QuickTime video" },
+  { name: "AVI", category: "Videos", description: "AVI video" },
+  { name: "MKV", category: "Videos", description: "Matroska video" },
+
+  { name: "XLSX", category: "Spreadsheets", description: "Excel workbook" },
+  { name: "CSV", category: "Spreadsheets", description: "Spreadsheet data" },
+
+  { name: "PPTX", category: "Presentations", description: "PowerPoint presentation" },
+  { name: "ODP", category: "Presentations", description: "Open presentation" },
+
+  { name: "ZIP", category: "Archives", description: "ZIP archive" },
+  { name: "7Z", category: "Archives", description: "7-Zip archive" },
+
+  { name: "EPUB", category: "E-books", description: "E-book format" },
+  { name: "MOBI", category: "E-books", description: "Kindle e-book" }
+];
+
+const categoryIcons = {
+  Documents: "📄",
+  Images: "🖼️",
+  Audio: "🎵",
+  Videos: "🎬",
+  Spreadsheets: "📊",
+  Presentations: "📽️",
+  Archives: "🗜️",
+  "E-books": "📚",
+  Unknown: "📁"
+};
+
+
+/* Basic file information */
+function getExtension(filename) {
+  const parts = filename.split(".");
+  return parts.length > 1 ? parts.pop().toUpperCase() : "UNKNOWN";
+}
+
+function getCategory(extension) {
+  const format = formatCatalog.find(item => item.name === extension);
+  return format ? format.category : "Unknown";
+}
+
+function isSupportedImage(item) {
+  return supportedImageInputs.has(item.extension);
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, character => {
+    const characters = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    };
+
+    return characters[character];
+  });
+}
+
+
+/* File selection */
+function addFiles(files) {
+  if (isConverting) return;
+
+  const newFiles = Array.from(files);
+
+  newFiles.forEach(file => {
+    selectedFiles.push({
+      id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      file,
+      extension: getExtension(file.name),
+      outputFormat: null
+    });
+  });
+
+  fileInput.value = "";
+  statusMessage.textContent = "";
+
+  if (selectedFiles.some(item => !isSupportedImage(item))) {
+    statusMessage.textContent =
+      "Image conversion is available now. Other file converters are coming later.";
+  }
+
+  renderFiles();
+}
+
+function renderFiles() {
+  fileList.innerHTML = "";
+
+  selectedFiles.forEach(item => {
+    const category = getCategory(item.extension);
+    const icon = categoryIcons[category] || categoryIcons.Unknown;
+    const supported = isSupportedImage(item);
+
+    const card = document.createElement("article");
+    card.className = "file-card";
+
+    card.innerHTML = `
+      <div class="file-info-row">
+        <div class="file-type-icon">${icon}</div>
+
+        <div class="file-details">
+          <div class="file-name" title="${escapeHTML(item.file.name)}">
+            ${escapeHTML(item.file.name)}
+          </div>
+
+          <div class="file-meta">
+            ${escapeHTML(item.extension)} · ${formatFileSize(item.file.size)}
+          </div>
+        </div>
+
+        <span class="status-pill ${supported ? "" : "status-upcoming"}">
+          ${supported ? "Ready" : "Coming soon"}
+        </span>
+
+        <button
+          class="remove-file-button"
+          type="button"
+          data-action="remove"
+          data-file-id="${item.id}"
+          aria-label="Remove file"
+        >×</button>
+      </div>
+
+      <div class="file-convert-row">
+        <span class="convert-label">CONVERT TO</span>
+
+        <div class="convert-controls">
+          <button
+            class="format-picker-trigger"
+            type="button"
+            data-action="format"
+            data-file-id="${item.id}"
+          >
+            <span>${item.outputFormat || "Choose format"}</span>
+            <span class="chevron">▼</span>
+          </button>
+
+          <button
+            class="icon-button"
+            type="button"
+            data-action="settings"
+            data-file-id="${item.id}"
+            aria-label="Advanced settings"
+            title="Advanced settings"
+          >⚙</button>
+        </div>
+      </div>
+    `;
+
+    fileList.appendChild(card);
+  });
+
+  const count = selectedFiles.length;
+
+  fileCount.textContent =
+    `${count} ${count === 1 ? "file" : "files"}`;
+
+  fileQueue.hidden = count === 0;
+
+  const allFilesReady = selectedFiles.every(item =>
+    isSupportedImage(item) && item.outputFormat
+  );
+
+  convertButton.disabled =
+    count === 0 || !allFilesReady || isConverting;
+
+  fileInput.disabled = isConverting;
+  addMoreButton.disabled = isConverting;
+  clearFilesButton.disabled = isConverting;
+}
+
+
+/* Format picker */
+function openFormatPicker(fileId) {
+  const item = selectedFiles.find(file => file.id === fileId);
+
+  if (!item) return;
+
+  currentFileId = fileId;
+
+  document.getElementById("format-picker-title").textContent =
+    "Choose an output format";
+
+  formatSearch.value = "";
+
+  renderFormatCategories();
+  renderFormatOptions();
+
+  formatPicker.hidden = false;
+  formatSearch.focus();
+}
+
+function renderFormatCategories() {
+  formatCategories.innerHTML = "";
+
+  const item = selectedFiles.find(file => file.id === currentFileId);
+
+  if (!item || !isSupportedImage(item)) {
+    formatCategories.hidden = true;
+    return;
+  }
+
+  formatCategories.hidden = false;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "category-filter active";
+  button.textContent = "Images";
+
+  formatCategories.appendChild(button);
+}
+
+function renderFormatOptions() {
+  const item = selectedFiles.find(file => file.id === currentFileId);
+  const searchTerm = formatSearch.value.trim().toLowerCase();
+
+  formatOptions.innerHTML = "";
+
+  if (!item || !isSupportedImage(item)) {
+    formatOptions.innerHTML =
+      `<p class="no-formats">
+        This file type is not supported yet. We're starting with image conversion.
+      </p>`;
+
+    pickerNote.textContent =
+      "More conversion engines will be added in future updates.";
+
+    return;
+  }
+
+  pickerNote.textContent =
+    "Image conversion happens in your browser. Your files are not uploaded.";
+
+  const filteredFormats = imageOutputFormats.filter(format =>
+    format.name.toLowerCase().includes(searchTerm) ||
+    format.description.toLowerCase().includes(searchTerm)
+  );
+
+  if (filteredFormats.length === 0) {
+    formatOptions.innerHTML =
+      `<p class="no-formats">No matching formats found.</p>`;
+    return;
+  }
+
+  filteredFormats.forEach(format => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "format-option";
+    button.dataset.format = format.name;
+
+    button.innerHTML = `
+      <strong>${format.name}</strong>
+      <span>${format.description}</span>
+    `;
+
+    formatOptions.appendChild(button);
+  });
+}
+
+function closePicker() {
+  formatPicker.hidden = true;
+  currentFileId = null;
+}
+
+
+/* Image conversion engine */
+
+async function convertImage(file, outputFormat) {
+  const output = imageOutputFormats.find(
+    format => format.name === outputFormat
+  );
+
+  if (!output) {
+    throw new Error("Unsupported output format.");
+  }
+
+  if (typeof createImageBitmap !== "function") {
+    throw new Error("Your browser does not support this conversion method.");
+  }
+
+  const image = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+
+  try {
+    canvas.width = image.width;
+    canvas.height = image.height;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Could not create the image canvas.");
+    }
+
+    if (output.name === "JPG") {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    context.drawImage(image, 0, 0);
+
+    // Try native WEBP encoding first.
+    if (output.name === "WEBP") {
+      const nativeBlob = await new Promise(resolve => {
+        canvas.toBlob(
+          resolve,
+          "image/webp",
+          output.quality
+        );
+      });
+
+      // Use native encoding if the browser supports it.
+      if (nativeBlob?.type === "image/webp") {
+        return nativeBlob;
+      }
+
+      // Otherwise use the WebAssembly WEBP encoder.
+      const imageData = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+      );
+
+      try {
+        const webpModule = await import(
+          "https://esm.sh/@jsquash/webp@1.5.0"
+        );
+
+        const encodedData = await webpModule.encode(imageData);
+        const bytes = new Uint8Array(encodedData);
+
+        // Verify that the output really is a WEBP file.
+        const validWebP =
+          bytes.length >= 12 &&
+          bytes[0] === 0x52 &&
+          bytes[1] === 0x49 &&
+          bytes[2] === 0x46 &&
+          bytes[3] === 0x46 &&
+          bytes[8] === 0x57 &&
+          bytes[9] === 0x45 &&
+          bytes[10] === 0x42 &&
+          bytes[11] === 0x50;
+
+        if (!validWebP) {
+          throw new Error("Invalid WEBP output.");
+        }
+
+        return new Blob([encodedData], {
+          type: "image/webp"
+        });
+
+      } catch (error) {
+        console.error("WEBP encoding error:", error);
+
+        throw new Error(
+          "Could not load or run the WEBP encoder. Check your internet connection and try again."
+        );
+      }
+    }
+
+    // Standard PNG and JPG conversion.
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        result => {
+          if (result) {
+            resolve(result);
+          } else {
+            reject(new Error("Could not create the output file."));
+          }
+        },
+        output.mimeType,
+        output.quality
+      );
+    });
+
+    if (blob.type !== output.mimeType) {
+      throw new Error(
+        `Your browser cannot export ${output.name} images.`
+      );
+    }
+
+    return blob;
+
+  } finally {
+    image.close?.();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+
+/* Results */
+function clearGeneratedResults() {
+  generatedResults.forEach(result => {
+    if (result.url) {
+      URL.revokeObjectURL(result.url);
+    }
+  });
+
+  generatedResults = [];
+  resultList.innerHTML = "";
+  resultSection.hidden = true;
+}
+
+function removeResultsForFile(fileId) {
+  generatedResults = generatedResults.filter(result => {
+    if (result.fileId === fileId) {
+      if (result.url) {
+        URL.revokeObjectURL(result.url);
+      }
+      return false;
+    }
+
+    return true;
+  });
+
+  renderResults();
+}
+
+function renderResults() {
+  resultList.innerHTML = "";
+
+  generatedResults.forEach(result => {
+    const row = document.createElement("div");
+    row.className = "result-item";
+
+    const details = document.createElement("div");
+    details.className = "result-details";
+
+    const title = document.createElement("strong");
+    title.textContent = result.fileName;
+
+    const meta = document.createElement("span");
+    meta.textContent = result.error
+      ? `Conversion failed: ${result.error}`
+      : `${result.format} · ${formatFileSize(result.size)}`;
+
+    details.appendChild(title);
+    details.appendChild(meta);
+    row.appendChild(details);
+
+    if (result.url) {
+      const downloadLink = document.createElement("a");
+
+      downloadLink.className = "download-button";
+      downloadLink.href = result.url;
+      downloadLink.download = result.fileName;
+      downloadLink.textContent = "Download";
+
+      row.appendChild(downloadLink);
+    }
+
+    resultList.appendChild(row);
+  });
+
+  resultSection.hidden = generatedResults.length === 0;
+}
+
+
+/* Convert all selected files */
+async function convertAllFiles() {
+  if (isConverting || convertButton.disabled) return;
+
+  const filesToConvert = [...selectedFiles];
+
+  clearGeneratedResults();
+
+  isConverting = true;
+  renderFiles();
+
+  let successful = 0;
+  let failed = 0;
+
+  for (let index = 0; index < filesToConvert.length; index++) {
+    const item = filesToConvert[index];
+
+    statusMessage.textContent =
+      `Converting ${index + 1} of ${filesToConvert.length}...`;
+
+    try {
+      const blob = await convertImage(item.file, item.outputFormat);
+      const output = imageOutputFormats.find(
+        format => format.name === item.outputFormat
+      );
+
+      const lastDot = item.file.name.lastIndexOf(".");
+      const baseName = lastDot > 0
+        ? item.file.name.slice(0, lastDot)
+        : item.file.name;
+
+      const outputFileName =
+        `${baseName}.${output.extension}`;
+
+      const url = URL.createObjectURL(blob);
+
+      generatedResults.push({
+        fileId: item.id,
+        fileName: outputFileName,
+        format: item.outputFormat,
+        size: blob.size,
+        url
+      });
+
+      successful++;
+    } catch (error) {
+      generatedResults.push({
+        fileId: item.id,
+        fileName: item.file.name,
+        format: item.outputFormat,
+        error: error.message || "Unknown conversion error"
+      });
+
+      failed++;
+    }
+
+    renderResults();
+  }
+
+  isConverting = false;
+  renderFiles();
+
+  if (failed === 0) {
+    statusMessage.textContent =
+      `Successfully converted ${successful} ${successful === 1 ? "file" : "files"}.`;
+  } else {
+    statusMessage.textContent =
+      `Converted ${successful} files. ${failed} failed.`;
+  }
+}
+
+
+/* Upload interactions */
+fileInput.addEventListener("change", event => {
+  addFiles(event.target.files);
+});
+
+uploadArea.addEventListener("click", () => {
+  if (!isConverting) fileInput.click();
+});
+
+uploadArea.addEventListener("keydown", event => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    if (!isConverting) fileInput.click();
+  }
+});
+
+uploadArea.addEventListener("dragover", event => {
+  event.preventDefault();
+  uploadArea.classList.add("drag-over");
+});
+
+uploadArea.addEventListener("dragleave", () => {
+  uploadArea.classList.remove("drag-over");
+});
+
+uploadArea.addEventListener("drop", event => {
+  event.preventDefault();
+  uploadArea.classList.remove("drag-over");
+
+  if (!isConverting && event.dataTransfer.files.length > 0) {
+    addFiles(event.dataTransfer.files);
+  }
+});
+
+addMoreButton.addEventListener("click", () => {
+  if (!isConverting) fileInput.click();
+});
+
+
+/* File list interactions */
+fileList.addEventListener("click", event => {
+  if (isConverting) return;
+
+  const button = event.target.closest("button[data-action]");
+
+  if (!button) return;
+
+  const fileId = button.dataset.fileId;
+  const action = button.dataset.action;
+
+  if (action === "remove") {
+    selectedFiles = selectedFiles.filter(item => item.id !== fileId);
+
+    removeResultsForFile(fileId);
+    renderFiles();
+    statusMessage.textContent = "";
+  }
+
+  if (action === "format") {
+    openFormatPicker(fileId);
+  }
+
+  if (action === "settings") {
+    const item = selectedFiles.find(file => file.id === fileId);
+
+    if (item) {
+      settingsFileName.textContent =
+        `${item.file.name} · Output: ${item.outputFormat || "Not selected"}`;
+
+      settingsModal.hidden = false;
+    }
+  }
+});
+
+clearFilesButton.addEventListener("click", () => {
+  if (isConverting) return;
+
+  selectedFiles = [];
+  fileInput.value = "";
+
+  clearGeneratedResults();
+  renderFiles();
+
+  statusMessage.textContent = "";
+});
+
+
+/* Format selection */
+formatOptions.addEventListener("click", event => {
+  const button = event.target.closest("button[data-format]");
+
+  if (!button || !currentFileId) return;
+
+  const item = selectedFiles.find(file => file.id === currentFileId);
+
+  if (item) {
+    item.outputFormat = button.dataset.format;
+  }
+
+  closePicker();
+  renderFiles();
+});
+
+formatSearch.addEventListener("input", renderFormatOptions);
+
+closeFormatPicker.addEventListener("click", closePicker);
+
+formatPicker.addEventListener("click", event => {
+  if (event.target === formatPicker) {
+    closePicker();
+  }
+});
+
+
+/* Settings modal */
+closeSettings.addEventListener("click", () => {
+  settingsModal.hidden = true;
+});
+
+settingsModal.addEventListener("click", event => {
+  if (event.target === settingsModal) {
+    settingsModal.hidden = true;
+  }
+});
+
+
+/* Keyboard controls */
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    closePicker();
+    settingsModal.hidden = true;
+  }
+});
+
+
+/* Conversion button */
+convertButton.addEventListener("click", convertAllFiles);
