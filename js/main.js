@@ -721,6 +721,7 @@ async function convertAllFiles() {
         fileName: pdfFileName,
         format: "PDF",
         size: blob.size,
+        blob,
         url
       });
 
@@ -774,6 +775,7 @@ async function convertAllFiles() {
         fileName: outputFileName,
         format: item.outputFormat,
         size: blob.size,
+        blob,
         url
       });
 
