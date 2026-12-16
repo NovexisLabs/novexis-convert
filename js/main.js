@@ -15,10 +15,6 @@ const formatOptions = document.getElementById("format-options");
 const closeFormatPicker = document.getElementById("close-format-picker");
 const pickerNote = document.querySelector(".picker-note");
 
-const settingsModal = document.getElementById("settings-modal");
-const settingsFileName = document.getElementById("settings-file-name");
-const closeSettings = document.getElementById("close-settings");
-
 const resultSection = document.getElementById("result-section");
 const resultList = document.getElementById("result-list");
 
@@ -269,15 +265,6 @@ function renderFiles() {
             <span>${item.outputFormat || "Convert to"}</span>
             <span class="chevron">▼</span>
           </button>
-
-          <button
-            class="icon-button"
-            type="button"
-            data-action="settings"
-            data-file-id="${item.id}"
-            aria-label="Advanced settings"
-            title="Advanced settings"
-          >⚙</button>
         </div>
       </div>
     `;
@@ -979,17 +966,6 @@ fileList.addEventListener("click", event => {
   if (action === "format") {
     openFormatPicker(fileId);
   }
-
-  if (action === "settings") {
-    const item = selectedFiles.find(file => file.id === fileId);
-
-    if (item) {
-      settingsFileName.textContent =
-        `${item.file.name} · Output: ${item.outputFormat || "Not selected"}`;
-
-      settingsModal.hidden = false;
-    }
-  }
 });
 
 clearFilesButton.addEventListener("click", () => {
@@ -1052,24 +1028,10 @@ formatPicker.addEventListener("click", event => {
   }
 });
 
-
-/* Settings modal */
-closeSettings.addEventListener("click", () => {
-  settingsModal.hidden = true;
-});
-
-settingsModal.addEventListener("click", event => {
-  if (event.target === settingsModal) {
-    settingsModal.hidden = true;
-  }
-});
-
-
 /* Keyboard controls */
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
     closePicker();
-    settingsModal.hidden = true;
   }
 });
 
