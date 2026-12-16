@@ -490,25 +490,21 @@ async function convertImage(file, outputFormat) {
 
 
 /* PDF conversion engine */
-
 async function embedImageForPdf(pdfDoc, file) {
   const extension = getExtension(file.name);
 
-  // PDF-lib supports PNG directly.
   if (extension === "PNG") {
     return await pdfDoc.embedPng(
       await file.arrayBuffer()
     );
   }
 
-  // PDF-lib supports JPG and JPEG directly.
   if (extension === "JPG" || extension === "JPEG") {
     return await pdfDoc.embedJpg(
       await file.arrayBuffer()
     );
   }
 
-  // Convert WEBP and BMP to PNG first.
   if (extension === "WEBP" || extension === "BMP") {
     if (typeof createImageBitmap !== "function") {
       throw new Error("Your browser cannot process this image.");
@@ -554,7 +550,6 @@ async function embedImageForPdf(pdfDoc, file) {
 }
 
 async function convertImagesToPdf(items) {
-  // Load PDF-lib when it is needed.
   const { PDFDocument } = await import(
     "https://esm.sh/pdf-lib@1.17.1"
   );
@@ -567,7 +562,6 @@ async function convertImagesToPdf(items) {
       item.file
     );
 
-    // Use portrait or landscape A4 depending on the image.
     const isLandscape =
       embeddedImage.width > embeddedImage.height;
 
@@ -581,7 +575,6 @@ async function convertImagesToPdf(items) {
 
     const margin = 30;
 
-    // Preserve the image's original proportions.
     const scale = Math.min(
       (pageWidth - margin * 2) / embeddedImage.width,
       (pageHeight - margin * 2) / embeddedImage.height
@@ -642,7 +635,7 @@ function removeResultsForFile(fileId) {
 function renderResults() {
   resultList.innerHTML = "";
 
-  generatedResults.forEach(result => {
+  generatedResults.forEach((result, index) => {
     const row = document.createElement("div");
     row.className = "result-item";
 
@@ -667,6 +660,7 @@ function renderResults() {
       downloadLink.className = "download-button";
       downloadLink.href = result.url;
       downloadLink.download = result.fileName;
+      downloadLink.dataset.resultIndex = index;
       downloadLink.textContent = "Download";
 
       row.appendChild(downloadLink);
@@ -679,8 +673,58 @@ function renderResults() {
 }
 
 
-/* Convert all selected files */
+/* iPhone Safari download support */
+resultList.addEventListener("click", async event => {
+  const link = event.target.closest("a[data-result-index]");
 
+  if (!link) return;
+
+  const result = generatedResults[
+    Number(link.dataset.resultIndex)
+  ];
+
+  if (!result?.blob) return;
+
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  ) {
+    return;
+  }
+
+  const file = new File(
+    [result.blob],
+    result.fileName,
+    {
+      type: result.blob.type || "application/octet-stream"
+    }
+  );
+
+  if (!navigator.canShare({ files: [file] })) {
+    return;
+  }
+
+  // Prevent Safari from opening the file in a preview tab.
+  event.preventDefault();
+
+  try {
+    await navigator.share({
+      files: [file],
+      title: result.fileName
+    });
+
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      console.error("File sharing error:", error);
+
+      statusMessage.textContent =
+        "Could not share the file. Please try again.";
+    }
+  }
+});
+
+
+/* Convert all selected files */
 async function convertAllFiles() {
   if (isConverting || convertButton.disabled) return;
 
