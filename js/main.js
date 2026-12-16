@@ -22,9 +22,36 @@ const closeSettings = document.getElementById("close-settings");
 const resultSection = document.getElementById("result-section");
 const resultList = document.getElementById("result-list");
 
+// Global format selector. Reuses the existing file-card and format-picker styles.
+const globalFormatRow = document.createElement("article");
+globalFormatRow.className = "file-card global-format-card";
+globalFormatRow.innerHTML = `
+  <div class="file-convert-row">
+    <span class="convert-label">CONVERT ALL TO</span>
+
+    <div class="convert-controls">
+      <button
+        class="format-picker-trigger"
+        id="global-format-trigger"
+        type="button"
+        title="Apply a format to all supported files"
+      >
+        <span>Convert to</span>
+        <span class="chevron">▼</span>
+      </button>
+    </div>
+  </div>
+`;
+
+fileList.parentNode.insertBefore(globalFormatRow, fileList);
+
+const globalFormatButton = document.getElementById("global-format-trigger");
+
 let selectedFiles = [];
 let generatedResults = [];
 let currentFileId = null;
+let isGlobalFormatSelection = false;
+let globalOutputFormat = null;
 let isConverting = false;
 
 const supportedImageInputs = new Set([
@@ -165,12 +192,19 @@ function addFiles(files) {
   const newFiles = Array.from(files);
 
   newFiles.forEach(file => {
-    selectedFiles.push({
+    const item = {
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       file,
       extension: getExtension(file.name),
       outputFormat: null
-    });
+    };
+
+    // New supported files inherit the current global format.
+    if (globalOutputFormat && isSupportedImage(item)) {
+      item.outputFormat = globalOutputFormat;
+    }
+
+    selectedFiles.push(item);
   });
 
   fileInput.value = "";
@@ -232,7 +266,7 @@ function renderFiles() {
             data-action="format"
             data-file-id="${item.id}"
           >
-            <span>${item.outputFormat || "Choose format"}</span>
+            <span>${item.outputFormat || "Convert to"}</span>
             <span class="chevron">▼</span>
           </button>
 
@@ -258,6 +292,12 @@ function renderFiles() {
 
   fileQueue.hidden = count === 0;
 
+  const supportedFileCount = selectedFiles.filter(isSupportedImage).length;
+  globalFormatRow.hidden = supportedFileCount === 0;
+  globalFormatButton.disabled = isConverting || supportedFileCount === 0;
+  globalFormatButton.querySelector("span").textContent =
+    globalOutputFormat || "Convert to";
+
   const allFilesReady = selectedFiles.every(item =>
     isSupportedImage(item) && item.outputFormat
   );
@@ -272,15 +312,22 @@ function renderFiles() {
 
 
 /* Format picker */
-function openFormatPicker(fileId) {
-  const item = selectedFiles.find(file => file.id === fileId);
+function openFormatPicker(fileId = null) {
+  isGlobalFormatSelection = fileId === null;
 
-  if (!item) return;
+  if (isGlobalFormatSelection) {
+    if (!selectedFiles.some(isSupportedImage)) return;
+  } else {
+    const item = selectedFiles.find(file => file.id === fileId);
+    if (!item) return;
+  }
 
   currentFileId = fileId;
 
   document.getElementById("format-picker-title").textContent =
-    "Choose an output format";
+    isGlobalFormatSelection
+      ? "Choose a format for all files"
+      : "Choose an output format";
 
   formatSearch.value = "";
 
@@ -295,8 +342,11 @@ function renderFormatCategories() {
   formatCategories.innerHTML = "";
 
   const item = selectedFiles.find(file => file.id === currentFileId);
+  const hasSupportedFile = isGlobalFormatSelection
+    ? selectedFiles.some(isSupportedImage)
+    : item && isSupportedImage(item);
 
-  if (!item || !isSupportedImage(item)) {
+  if (!hasSupportedFile) {
     formatCategories.hidden = true;
     return;
   }
@@ -313,11 +363,14 @@ function renderFormatCategories() {
 
 function renderFormatOptions() {
   const item = selectedFiles.find(file => file.id === currentFileId);
+  const hasSupportedFile = isGlobalFormatSelection
+    ? selectedFiles.some(isSupportedImage)
+    : item && isSupportedImage(item);
   const searchTerm = formatSearch.value.trim().toLowerCase();
 
   formatOptions.innerHTML = "";
 
-  if (!item || !isSupportedImage(item)) {
+  if (!hasSupportedFile) {
     formatOptions.innerHTML =
       `<p class="no-formats">
         This file type is not supported yet.
@@ -329,8 +382,9 @@ function renderFormatOptions() {
     return;
   }
 
-  pickerNote.textContent =
-    "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
+  pickerNote.textContent = isGlobalFormatSelection
+    ? "This format will be applied to all supported image files. You can still change individual formats afterward."
+    : "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
 
   const filteredFormats = availableImageOutputFormats.filter(format =>
     format.name.toLowerCase().includes(searchTerm) ||
@@ -361,6 +415,7 @@ function renderFormatOptions() {
 function closePicker() {
   formatPicker.hidden = true;
   currentFileId = null;
+  isGlobalFormatSelection = false;
 }
 
 
@@ -490,21 +545,25 @@ async function convertImage(file, outputFormat) {
 
 
 /* PDF conversion engine */
+
 async function embedImageForPdf(pdfDoc, file) {
   const extension = getExtension(file.name);
 
+  // PDF-lib supports PNG directly.
   if (extension === "PNG") {
     return await pdfDoc.embedPng(
       await file.arrayBuffer()
     );
   }
 
+  // PDF-lib supports JPG and JPEG directly.
   if (extension === "JPG" || extension === "JPEG") {
     return await pdfDoc.embedJpg(
       await file.arrayBuffer()
     );
   }
 
+  // Convert WEBP and BMP to PNG first.
   if (extension === "WEBP" || extension === "BMP") {
     if (typeof createImageBitmap !== "function") {
       throw new Error("Your browser cannot process this image.");
@@ -550,6 +609,7 @@ async function embedImageForPdf(pdfDoc, file) {
 }
 
 async function convertImagesToPdf(items) {
+  // Load PDF-lib when it is needed.
   const { PDFDocument } = await import(
     "https://esm.sh/pdf-lib@1.17.1"
   );
@@ -562,6 +622,7 @@ async function convertImagesToPdf(items) {
       item.file
     );
 
+    // Use portrait or landscape A4 depending on the image.
     const isLandscape =
       embeddedImage.width > embeddedImage.height;
 
@@ -575,6 +636,7 @@ async function convertImagesToPdf(items) {
 
     const margin = 30;
 
+    // Preserve the image's original proportions.
     const scale = Math.min(
       (pageWidth - margin * 2) / embeddedImage.width,
       (pageHeight - margin * 2) / embeddedImage.height
@@ -658,9 +720,9 @@ function renderResults() {
       const downloadLink = document.createElement("a");
 
       downloadLink.className = "download-button";
+      downloadLink.dataset.resultIndex = index;
       downloadLink.href = result.url;
       downloadLink.download = result.fileName;
-      downloadLink.dataset.resultIndex = index;
       downloadLink.textContent = "Download";
 
       row.appendChild(downloadLink);
@@ -672,19 +734,18 @@ function renderResults() {
   resultSection.hidden = generatedResults.length === 0;
 }
 
-
-/* iPhone Safari download support */
+// Use the native share sheet on browsers that support sharing files.
 resultList.addEventListener("click", async event => {
-  const link = event.target.closest("a[data-result-index]");
+  const downloadLink = event.target.closest("a[data-result-index]");
 
-  if (!link) return;
+  if (!downloadLink) return;
 
-  const result = generatedResults[
-    Number(link.dataset.resultIndex)
-  ];
+  const resultIndex = Number(downloadLink.dataset.resultIndex);
+  const result = generatedResults[resultIndex];
 
   if (!result?.blob) return;
 
+  // Keep normal download behavior if file sharing is unsupported.
   if (
     typeof navigator.share !== "function" ||
     typeof navigator.canShare !== "function"
@@ -692,19 +753,22 @@ resultList.addEventListener("click", async event => {
     return;
   }
 
-  const file = new File(
-    [result.blob],
-    result.fileName,
-    {
+  let file;
+
+  try {
+    file = new File([result.blob], result.fileName, {
       type: result.blob.type || "application/octet-stream"
-    }
-  );
+    });
+  } catch (error) {
+    console.error("Could not prepare file for sharing:", error);
+    return;
+  }
 
   if (!navigator.canShare({ files: [file] })) {
     return;
   }
 
-  // Prevent Safari from opening the file in a preview tab.
+  // Prevent the Blob URL from opening in Safari.
   event.preventDefault();
 
   try {
@@ -712,19 +776,17 @@ resultList.addEventListener("click", async event => {
       files: [file],
       title: result.fileName
     });
-
   } catch (error) {
+    // User cancellation is normal; only log other errors.
     if (error.name !== "AbortError") {
-      console.error("File sharing error:", error);
-
-      statusMessage.textContent =
-        "Could not share the file. Please try again.";
+      console.error("File sharing failed:", error);
     }
   }
 });
 
 
 /* Convert all selected files */
+
 async function convertAllFiles() {
   if (isConverting || convertButton.disabled) return;
 
@@ -905,6 +967,10 @@ fileList.addEventListener("click", event => {
   if (action === "remove") {
     selectedFiles = selectedFiles.filter(item => item.id !== fileId);
 
+    if (selectedFiles.length === 0) {
+      globalOutputFormat = null;
+    }
+
     removeResultsForFile(fileId);
     renderFiles();
     statusMessage.textContent = "";
@@ -930,6 +996,7 @@ clearFilesButton.addEventListener("click", () => {
   if (isConverting) return;
 
   selectedFiles = [];
+  globalOutputFormat = null;
   fileInput.value = "";
 
   clearGeneratedResults();
@@ -940,15 +1007,35 @@ clearFilesButton.addEventListener("click", () => {
 
 
 /* Format selection */
+globalFormatButton.addEventListener("click", () => {
+  if (!isConverting) {
+    openFormatPicker(null);
+  }
+});
+
 formatOptions.addEventListener("click", event => {
   const button = event.target.closest("button[data-format]");
 
-  if (!button || !currentFileId) return;
+  if (!button) return;
 
-  const item = selectedFiles.find(file => file.id === currentFileId);
+  const chosenFormat = button.dataset.format;
 
-  if (item) {
-    item.outputFormat = button.dataset.format;
+  if (isGlobalFormatSelection) {
+    globalOutputFormat = chosenFormat;
+
+    selectedFiles.forEach(item => {
+      if (isSupportedImage(item)) {
+        item.outputFormat = chosenFormat;
+      }
+    });
+  } else {
+    if (!currentFileId) return;
+
+    const item = selectedFiles.find(file => file.id === currentFileId);
+
+    if (item) {
+      item.outputFormat = chosenFormat;
+    }
   }
 
   closePicker();
