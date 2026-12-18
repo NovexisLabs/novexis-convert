@@ -647,6 +647,259 @@ async function convertImagesToPdf(items) {
   });
 }
 
+/* DOCX to PDF conversion engine */
+let documentLibrariesPromise = null;
+
+function loadExternalScript(url, globalName) {
+  return new Promise((resolve, reject) => {
+    if (window[globalName]) {
+      resolve(window[globalName]);
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = url;
+    script.async = true;
+
+    script.onload = () => {
+      if (window[globalName]) {
+        resolve(window[globalName]);
+      } else {
+        reject(new Error(`${globalName} did not load correctly.`));
+      }
+    };
+
+    script.onerror = () => {
+      reject(new Error(
+        `Could not load ${globalName}. Check your internet connection.`
+      ));
+    };
+
+    document.head.appendChild(script);
+  });
+}
+
+async function loadDocumentLibraries() {
+  if (window.mammoth && window.html2pdf) return;
+
+  if (!documentLibrariesPromise) {
+    documentLibrariesPromise = Promise.all([
+      loadExternalScript(
+        "https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.13.0/mammoth.browser.min.js",
+        "mammoth"
+      ),
+      loadExternalScript(
+        "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
+        "html2pdf"
+      )
+    ]).catch(error => {
+      documentLibrariesPromise = null;
+      throw error;
+    });
+  }
+
+  await documentLibrariesPromise;
+}
+
+function sanitizeDocxHtml(html) {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+
+  const allowedTags = new Set([
+    "P", "H1", "H2", "H3", "H4", "H5", "H6",
+    "STRONG", "B", "EM", "I", "U", "S",
+    "SUB", "SUP", "SPAN", "DIV",
+    "UL", "OL", "LI",
+    "TABLE", "THEAD", "TBODY", "TFOOT",
+    "TR", "TD", "TH",
+    "A", "IMG", "BR", "HR",
+    "BLOCKQUOTE", "PRE", "CODE"
+  ]);
+
+  const blockedTags = new Set([
+    "SCRIPT", "STYLE", "IFRAME", "OBJECT",
+    "EMBED", "FORM", "INPUT", "BUTTON",
+    "SVG", "VIDEO", "AUDIO"
+  ]);
+
+  const allowedAttributes = new Set([
+    "href", "src", "alt", "colspan", "rowspan"
+  ]);
+
+  function clean(parent) {
+    [...parent.children].forEach(element => {
+      if (blockedTags.has(element.tagName)) {
+        element.remove();
+        return;
+      }
+
+      if (!allowedTags.has(element.tagName)) {
+        clean(element);
+
+        const fragment = document.createDocumentFragment();
+
+        while (element.firstChild) {
+          fragment.appendChild(element.firstChild);
+        }
+
+        element.replaceWith(fragment);
+        return;
+      }
+
+      [...element.attributes].forEach(attribute => {
+        if (!allowedAttributes.has(attribute.name.toLowerCase())) {
+          element.removeAttribute(attribute.name);
+        }
+      });
+
+      if (element.tagName === "A") {
+        const href = element.getAttribute("href") || "";
+
+        if (!/^(https?:\/\/|mailto:)/i.test(href)) {
+          element.removeAttribute("href");
+        }
+      }
+
+      if (element.tagName === "IMG") {
+        const src = element.getAttribute("src") || "";
+
+        if (!/^data:image\/(?:png|jpe?g|gif|bmp|webp);base64,/i.test(src)) {
+          element.remove();
+          return;
+        }
+      }
+
+      clean(element);
+    });
+  }
+
+  clean(parsed.body);
+
+  return parsed.body.innerHTML;
+}
+
+async function convertDocxToPdf(file) {
+  await loadDocumentLibraries();
+
+  const arrayBuffer = await file.arrayBuffer();
+
+  const result = await window.mammoth.convertToHtml({
+    arrayBuffer
+  });
+
+  if (!result.value.trim()) {
+    throw new Error("This Word document appears to be empty or unreadable.");
+  }
+
+  const cleanHtml = sanitizeDocxHtml(result.value);
+
+  if (!cleanHtml.trim()) {
+    throw new Error("Could not extract readable document content.");
+  }
+
+  const documentStyle = document.createElement("style");
+
+  documentStyle.textContent = `
+    .novexis-docx-pdf {
+      background: #ffffff;
+      color: #111111;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: break-word;
+    }
+
+    .novexis-docx-pdf h1,
+    .novexis-docx-pdf h2,
+    .novexis-docx-pdf h3 {
+      margin: 18px 0 10px;
+      line-height: 1.3;
+    }
+
+    .novexis-docx-pdf p {
+      margin: 0 0 10px;
+    }
+
+    .novexis-docx-pdf ul,
+    .novexis-docx-pdf ol {
+      padding-left: 25px;
+      margin: 8px 0;
+    }
+
+    .novexis-docx-pdf table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+    }
+
+    .novexis-docx-pdf td,
+    .novexis-docx-pdf th {
+      border: 1px solid #888888;
+      padding: 6px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .novexis-docx-pdf img {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .novexis-docx-pdf tr,
+    .novexis-docx-pdf img {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+  `;
+
+  const container = document.createElement("div");
+  container.className = "novexis-docx-pdf";
+  container.style.position = "absolute";
+  container.style.left = "-10000px";
+  container.style.top = "0";
+  container.style.width = "794px";
+  container.style.background = "#ffffff";
+  container.innerHTML = cleanHtml;
+
+  document.head.appendChild(documentStyle);
+  document.body.appendChild(container);
+
+  try {
+    const pdfBlob = await window.html2pdf()
+      .set({
+        margin: 10,
+        image: {
+          type: "jpeg",
+          quality: 0.95
+        },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: "#ffffff",
+          logging: false
+        },
+        jsPDF: {
+          unit: "mm",
+          format: "a4",
+          orientation: "portrait"
+        },
+        pagebreak: {
+          mode: ["css", "legacy"]
+        }
+      })
+      .from(container)
+      .outputPdf("blob");
+
+    if (!pdfBlob || pdfBlob.size === 0) {
+      throw new Error("Could not generate the PDF file.");
+    }
+
+    return pdfBlob;
+
+  } finally {
+    container.remove();
+    documentStyle.remove();
+  }
+}
 
 /* Results */
 function clearGeneratedResults() {
