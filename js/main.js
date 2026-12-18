@@ -721,57 +721,6 @@ function renderResults() {
   resultSection.hidden = generatedResults.length === 0;
 }
 
-// Use the native share sheet on browsers that support sharing files.
-resultList.addEventListener("click", async event => {
-  const downloadLink = event.target.closest("a[data-result-index]");
-
-  if (!downloadLink) return;
-
-  const resultIndex = Number(downloadLink.dataset.resultIndex);
-  const result = generatedResults[resultIndex];
-
-  if (!result?.blob) return;
-
-  // Keep normal download behavior if file sharing is unsupported.
-  if (
-    typeof navigator.share !== "function" ||
-    typeof navigator.canShare !== "function"
-  ) {
-    return;
-  }
-
-  let file;
-
-  try {
-    file = new File([result.blob], result.fileName, {
-      type: result.blob.type || "application/octet-stream"
-    });
-  } catch (error) {
-    console.error("Could not prepare file for sharing:", error);
-    return;
-  }
-
-  if (!navigator.canShare({ files: [file] })) {
-    return;
-  }
-
-  // Prevent the Blob URL from opening in Safari.
-  event.preventDefault();
-
-  try {
-    await navigator.share({
-      files: [file],
-      title: result.fileName
-    });
-  } catch (error) {
-    // User cancellation is normal; only log other errors.
-    if (error.name !== "AbortError") {
-      console.error("File sharing failed:", error);
-    }
-  }
-});
-
-
 /* Convert all selected files */
 
 async function convertAllFiles() {
