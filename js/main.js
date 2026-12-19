@@ -893,14 +893,20 @@ async function convertDocxToPdf(file) {
 
   const container = document.createElement("div");
   container.className = "novexis-docx-pdf";
+  
   container.style.position = "fixed";
-  container.style.left = "0";
-  container.style.top = "0";
+  container.style.left = "16px";
+  container.style.top = "16px";
   container.style.width = "794px";
-  container.style.maxWidth = "794px";
-  container.style.zIndex = "-1";
-  container.style.pointerEvents = "none";
+  container.style.maxWidth = "calc(100vw - 32px)";
+  container.style.maxHeight = "80vh";
+  container.style.overflow = "auto";
+  container.style.zIndex = "999999";
+  container.style.padding = "24px";
   container.style.background = "#ffffff";
+  container.style.color = "#111111";
+  container.style.border = "2px solid black";
+  
   container.innerHTML = cleanHtml;
 
   document.head.appendChild(documentStyle);
@@ -947,8 +953,7 @@ async function convertDocxToPdf(file) {
     return pdfBlob;
 
   } finally {
-    container.remove();
-    documentStyle.remove();
+    // Temporary diagnostic: leave the document preview visible.
   }
 }
 
