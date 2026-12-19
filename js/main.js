@@ -204,7 +204,8 @@ function addFiles(files) {
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       file,
       extension: getExtension(file.name),
-      outputFormat: null
+      outputFormat: null,
+      quality: 80
     };
 
     // New supported files inherit the current global format.
