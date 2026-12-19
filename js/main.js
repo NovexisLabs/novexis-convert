@@ -58,6 +58,10 @@ const supportedImageInputs = new Set([
   "BMP"
 ]);
 
+const supportedDocumentInputs = new Set([
+  "DOCX"
+]);
+
 const imageOutputFormats = [
   {
     name: "PNG",
@@ -155,6 +159,14 @@ function isSupportedImage(item) {
   return supportedImageInputs.has(item.extension);
 }
 
+function isSupportedDocument(item) {
+  return supportedDocumentInputs.has(item.extension);
+}
+
+function isSupportedFile(item) {
+  return isSupportedImage(item) || isSupportedDocument(item);
+}
+
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) {
@@ -220,7 +232,7 @@ function renderFiles() {
   selectedFiles.forEach(item => {
     const category = getCategory(item.extension);
     const icon = categoryIcons[category] || categoryIcons.Unknown;
-    const supported = isSupportedImage(item);
+    const supported = isSupportedFile(item);
 
     const card = document.createElement("article");
     card.className = "file-card";
@@ -286,7 +298,15 @@ function renderFiles() {
     globalOutputFormat || "Convert to";
 
   const allFilesReady = selectedFiles.every(item =>
-    isSupportedImage(item) && item.outputFormat
+    isSupportedFile(item) &&
+    item.outputFormat &&
+    (
+      isSupportedDocument(item)
+        ? item.outputFormat === "PDF"
+        : availableImageOutputFormats.some(
+            format => format.name === item.outputFormat
+          )
+    )
   );
 
   convertButton.disabled =
@@ -329,9 +349,10 @@ function renderFormatCategories() {
   formatCategories.innerHTML = "";
 
   const item = selectedFiles.find(file => file.id === currentFileId);
+
   const hasSupportedFile = isGlobalFormatSelection
     ? selectedFiles.some(isSupportedImage)
-    : item && isSupportedImage(item);
+    : item && isSupportedFile(item);
 
   if (!hasSupportedFile) {
     formatCategories.hidden = true;
@@ -343,16 +364,22 @@ function renderFormatCategories() {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "category-filter active";
-  button.textContent = "Images";
+
+  button.textContent =
+    isGlobalFormatSelection || isSupportedImage(item)
+      ? "Images"
+      : "Documents";
 
   formatCategories.appendChild(button);
 }
 
 function renderFormatOptions() {
   const item = selectedFiles.find(file => file.id === currentFileId);
+
   const hasSupportedFile = isGlobalFormatSelection
     ? selectedFiles.some(isSupportedImage)
-    : item && isSupportedImage(item);
+    : item && isSupportedFile(item);
+
   const searchTerm = formatSearch.value.trim().toLowerCase();
 
   formatOptions.innerHTML = "";
@@ -369,11 +396,24 @@ function renderFormatOptions() {
     return;
   }
 
-  pickerNote.textContent = isGlobalFormatSelection
-    ? "This format will be applied to all supported image files. You can still change individual formats afterward."
-    : "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
+  const availableFormats = isGlobalFormatSelection
+    ? availableImageOutputFormats
+    : isSupportedDocument(item)
+      ? [pdfOutputFormat]
+      : availableImageOutputFormats;
 
-  const filteredFormats = availableImageOutputFormats.filter(format =>
+  if (isGlobalFormatSelection) {
+    pickerNote.textContent =
+      "This format will be applied to all supported image files. You can still change individual formats afterward.";
+  } else if (isSupportedDocument(item)) {
+    pickerNote.textContent =
+      "Convert your DOCX document into a PDF. Complex Word formatting may vary.";
+  } else {
+    pickerNote.textContent =
+      "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
+  }
+
+  const filteredFormats = availableFormats.filter(format =>
     format.name.toLowerCase().includes(searchTerm) ||
     format.description.toLowerCase().includes(searchTerm)
   );
