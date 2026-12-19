@@ -690,10 +690,10 @@ async function convertImagesToPdf(items) {
 /* DOCX to PDF conversion engine */
 let documentLibrariesPromise = null;
 
-function loadExternalScript(url, globalName) {
+function loadExternalScript(url, globalName = null) {
   return new Promise((resolve, reject) => {
-    if (window[globalName]) {
-      resolve(window[globalName]);
+    if (globalName && window[globalName]) {
+      resolve();
       return;
     }
 
@@ -702,8 +702,8 @@ function loadExternalScript(url, globalName) {
     script.async = true;
 
     script.onload = () => {
-      if (window[globalName]) {
-        resolve(window[globalName]);
+      if (!globalName || window[globalName]) {
+        resolve();
       } else {
         reject(new Error(`${globalName} did not load correctly.`));
       }
@@ -711,7 +711,7 @@ function loadExternalScript(url, globalName) {
 
     script.onerror = () => {
       reject(new Error(
-        `Could not load ${globalName}. Check your internet connection.`
+        "Could not load a required conversion library. Check your internet connection."
       ));
     };
 
@@ -720,19 +720,40 @@ function loadExternalScript(url, globalName) {
 }
 
 async function loadDocumentLibraries() {
-  if (window.mammoth && window.html2pdf) return;
+  if (
+    window.mammoth &&
+    window.pdfMake &&
+    window.pdfMake.vfs &&
+    window.htmlToPdfmake
+  ) {
+    return;
+  }
 
   if (!documentLibrariesPromise) {
-    documentLibrariesPromise = Promise.all([
-      loadExternalScript(
-        "https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.13.0/mammoth.browser.min.js",
-        "mammoth"
-      ),
-      loadExternalScript(
-        "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
-        "html2pdf"
-      )
-    ]).catch(error => {
+    documentLibrariesPromise = (async () => {
+      await Promise.all([
+        loadExternalScript(
+          "https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.13.0/mammoth.browser.min.js",
+          "mammoth"
+        ),
+        loadExternalScript(
+          "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.23/pdfmake.min.js",
+          "pdfMake"
+        ),
+        loadExternalScript(
+          "https://cdn.jsdelivr.net/npm/html-to-pdfmake@2.5.34/browser.js",
+          "htmlToPdfmake"
+        )
+      ]);
+
+      await loadExternalScript(
+        "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.23/vfs_fonts.min.js"
+      );
+
+      if (!window.pdfMake.vfs) {
+        throw new Error("PDF fonts did not load correctly.");
+      }
+    })().catch(error => {
       documentLibrariesPromise = null;
       throw error;
     });
@@ -836,125 +857,50 @@ async function convertDocxToPdf(file) {
     throw new Error("Could not extract readable document content.");
   }
 
-  const documentStyle = document.createElement("style");
+  // Convert extracted HTML into PDFMake-compatible content.
+  const convertedContent = window.htmlToPdfmake(cleanHtml, {
+    window,
+    tableAutoSize: true
+  });
 
-  documentStyle.textContent = `
-    .novexis-docx-pdf {
-      background: #ffffff;
-      color: #111111;
-      font-family: Arial, Helvetica, sans-serif;
-      font-size: 12px;
-      line-height: 1.5;
-      overflow-wrap: break-word;
-    }
+  const hasContent = Array.isArray(convertedContent)
+    ? convertedContent.length > 0
+    : Boolean(convertedContent);
 
-    .novexis-docx-pdf h1,
-    .novexis-docx-pdf h2,
-    .novexis-docx-pdf h3 {
-      margin: 18px 0 10px;
-      line-height: 1.3;
-    }
-
-    .novexis-docx-pdf p {
-      margin: 0 0 10px;
-    }
-
-    .novexis-docx-pdf ul,
-    .novexis-docx-pdf ol {
-      padding-left: 25px;
-      margin: 8px 0;
-    }
-
-    .novexis-docx-pdf table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 12px 0;
-    }
-
-    .novexis-docx-pdf td,
-    .novexis-docx-pdf th {
-      border: 1px solid #888888;
-      padding: 6px;
-      text-align: left;
-      vertical-align: top;
-    }
-
-    .novexis-docx-pdf img {
-      max-width: 100%;
-      height: auto;
-    }
-
-    .novexis-docx-pdf tr,
-    .novexis-docx-pdf img {
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-  `;
-
-  const container = document.createElement("div");
-  container.className = "novexis-docx-pdf";
-  
-  container.style.position = "fixed";
-  container.style.left = "16px";
-  container.style.top = "16px";
-  container.style.width = "794px";
-  container.style.maxWidth = "calc(100vw - 32px)";
-  container.style.maxHeight = "80vh";
-  container.style.overflow = "auto";
-  container.style.zIndex = "999999";
-  container.style.padding = "24px";
-  container.style.background = "#ffffff";
-  container.style.color = "#111111";
-  container.style.border = "2px solid black";
-  
-  container.innerHTML = cleanHtml;
-
-  document.head.appendChild(documentStyle);
-  document.body.appendChild(container);
-
-  try {
-      await Promise.all(
-        Array.from(container.querySelectorAll("img")).map(image =>
-          image.decode
-            ? image.decode().catch(() => {})
-            : Promise.resolve()
-        )
-      );
-  
-      const pdfBlob = await window.html2pdf()
-      .set({
-        margin: 10,
-        image: {
-          type: "jpeg",
-          quality: 0.95
-        },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: "#ffffff",
-          logging: false
-        },
-        jsPDF: {
-          unit: "mm",
-          format: "a4",
-          orientation: "portrait"
-        },
-        pagebreak: {
-          mode: ["css", "legacy"]
-        }
-      })
-      .from(container)
-      .outputPdf("blob");
-
-    if (!pdfBlob || pdfBlob.size === 0) {
-      throw new Error("Could not generate the PDF file.");
-    }
-
-    return pdfBlob;
-
-  } finally {
-    // Temporary diagnostic: leave the document preview visible.
+  if (!hasContent) {
+    throw new Error("Could not prepare the document for PDF conversion.");
   }
+
+  const docDefinition = {
+    pageSize: "A4",
+    pageMargins: [40, 50, 40, 50],
+
+    content: convertedContent,
+
+    defaultStyle: {
+      font: "Roboto",
+      fontSize: 10
+    }
+  };
+
+  // Generate the PDF as a Blob.
+  const pdfBlob = await new Promise((resolve, reject) => {
+    try {
+      window.pdfMake
+        .createPdf(docDefinition)
+        .getBlob(blob => {
+          if (blob && blob.size > 0) {
+            resolve(blob);
+          } else {
+            reject(new Error("PDF generation returned an empty file."));
+          }
+        });
+    } catch (error) {
+      reject(error);
+    }
+  });
+
+  return pdfBlob;
 }
 
 /* Results */
