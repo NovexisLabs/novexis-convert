@@ -218,7 +218,7 @@ function addFiles(files) {
   fileInput.value = "";
   statusMessage.textContent = "";
 
-  if (selectedFiles.some(item => !isSupportedImage(item))) {
+  if (selectedFiles.some(item => !isSupportedFile(item))) {
     statusMessage.textContent =
       "Image conversion is available now. Other file converters are coming later.";
   }
