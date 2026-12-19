@@ -893,10 +893,13 @@ async function convertDocxToPdf(file) {
 
   const container = document.createElement("div");
   container.className = "novexis-docx-pdf";
-  container.style.position = "absolute";
-  container.style.left = "-10000px";
+  container.style.position = "fixed";
+  container.style.left = "0";
   container.style.top = "0";
   container.style.width = "794px";
+  container.style.maxWidth = "794px";
+  container.style.zIndex = "-1";
+  container.style.pointerEvents = "none";
   container.style.background = "#ffffff";
   container.innerHTML = cleanHtml;
 
@@ -904,7 +907,15 @@ async function convertDocxToPdf(file) {
   document.body.appendChild(container);
 
   try {
-    const pdfBlob = await window.html2pdf()
+      await Promise.all(
+        Array.from(container.querySelectorAll("img")).map(image =>
+          image.decode
+            ? image.decode().catch(() => {})
+            : Promise.resolve()
+        )
+      );
+  
+      const pdfBlob = await window.html2pdf()
       .set({
         margin: 10,
         image: {
