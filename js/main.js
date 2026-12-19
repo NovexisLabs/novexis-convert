@@ -723,7 +723,7 @@ async function loadDocumentLibraries() {
   if (
     window.mammoth &&
     window.pdfMake &&
-    window.pdfMake.vfs &&
+    typeof window.pdfMake.addVirtualFileSystem === "function" &&
     window.htmlToPdfmake
   ) {
     return;
@@ -750,8 +750,8 @@ async function loadDocumentLibraries() {
         "https://cdn.jsdelivr.net/npm/pdfmake@0.2.23/build/vfs_fonts.js"
       );
 
-      if (!window.pdfMake.vfs) {
-        throw new Error("PDF fonts did not load correctly.");
+      if (typeof window.pdfMake.addVirtualFileSystem !== "function") {
+        throw new Error("PDFMake's font registration method is unavailable.");
       }
     })().catch(error => {
       documentLibrariesPromise = null;
