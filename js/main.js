@@ -737,7 +737,7 @@ async function loadDocumentLibraries() {
           "mammoth"
         ),
         loadExternalScript(
-          "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.23/pdfmake.min.js",
+          "https://cdn.jsdelivr.net/npm/pdfmake@0.2.23/build/pdfmake.min.js",
           "pdfMake"
         ),
         loadExternalScript(
@@ -747,7 +747,7 @@ async function loadDocumentLibraries() {
       ]);
 
       await loadExternalScript(
-        "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.23/vfs_fonts.min.js"
+        "https://cdn.jsdelivr.net/npm/pdfmake@0.2.23/build/vfs_fonts.js"
       );
 
       if (!window.pdfMake.vfs) {
