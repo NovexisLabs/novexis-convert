@@ -1015,7 +1015,6 @@ function renderResults() {
 }
 
 /* Convert all selected files */
-
 async function convertAllFiles() {
   if (isConverting || convertButton.disabled) return;
 
@@ -1029,30 +1028,34 @@ async function convertAllFiles() {
   let successful = 0;
   let failed = 0;
 
-  // Separate PDF images from normal image conversions.
-  const pdfItems = filesToConvert.filter(
-    item => item.outputFormat === "PDF"
+  // Separate image PDFs, DOCX PDFs, and regular image conversions.
+  const pdfImageItems = filesToConvert.filter(
+    item => isSupportedImage(item) && item.outputFormat === "PDF"
+  );
+
+  const docxItems = filesToConvert.filter(
+    item => isSupportedDocument(item) && item.outputFormat === "PDF"
   );
 
   const imageItems = filesToConvert.filter(
-    item => item.outputFormat !== "PDF"
+    item => isSupportedImage(item) && item.outputFormat !== "PDF"
   );
 
   // Combine all images selected for PDF into one document.
-  if (pdfItems.length > 0) {
+  if (pdfImageItems.length > 0) {
     statusMessage.textContent =
-      `Combining ${pdfItems.length} images into a PDF...`;
+      `Combining ${pdfImageItems.length} images into a PDF...`;
 
-    const pdfFileName = pdfItems.length === 1
-      ? `${pdfItems[0].file.name.replace(/\.[^.]+$/, "")}.pdf`
+    const pdfFileName = pdfImageItems.length === 1
+      ? `${pdfImageItems[0].file.name.replace(/\.[^.]+$/, "")}.pdf`
       : "converted-images.pdf";
 
     try {
-      const blob = await convertImagesToPdf(pdfItems);
+      const blob = await convertImagesToPdf(pdfImageItems);
       const url = URL.createObjectURL(blob);
 
       generatedResults.push({
-        fileIds: pdfItems.map(item => item.id),
+        fileIds: pdfImageItems.map(item => item.id),
         fileName: pdfFileName,
         format: "PDF",
         size: blob.size,
@@ -1063,13 +1066,54 @@ async function convertAllFiles() {
       successful++;
 
     } catch (error) {
-      console.error("PDF conversion error:", error);
+      console.error("Image PDF conversion error:", error);
 
       generatedResults.push({
-        fileIds: pdfItems.map(item => item.id),
+        fileIds: pdfImageItems.map(item => item.id),
         fileName: pdfFileName,
         format: "PDF",
         error: error.message || "Unknown PDF conversion error"
+      });
+
+      failed++;
+    }
+
+    renderResults();
+  }
+
+  // Convert each DOCX document into its own PDF.
+  for (let index = 0; index < docxItems.length; index++) {
+    const item = docxItems[index];
+
+    statusMessage.textContent =
+      `Converting DOCX ${index + 1} of ${docxItems.length} to PDF...`;
+
+    const outputFileName =
+      `${item.file.name.replace(/\.[^.]+$/, "")}.pdf`;
+
+    try {
+      const blob = await convertDocxToPdf(item.file);
+      const url = URL.createObjectURL(blob);
+
+      generatedResults.push({
+        fileId: item.id,
+        fileName: outputFileName,
+        format: "PDF",
+        size: blob.size,
+        blob,
+        url
+      });
+
+      successful++;
+
+    } catch (error) {
+      console.error("DOCX conversion error:", error);
+
+      generatedResults.push({
+        fileId: item.id,
+        fileName: outputFileName,
+        format: "PDF",
+        error: error.message || "Unknown DOCX conversion error"
       });
 
       failed++;
@@ -1083,7 +1127,7 @@ async function convertAllFiles() {
     const item = imageItems[index];
 
     statusMessage.textContent =
-      `Converting ${index + 1} of ${imageItems.length}...`;
+      `Converting ${index + 1} of ${imageItems.length} images...`;
 
     try {
       const blob = await convertImage(
@@ -1117,6 +1161,8 @@ async function convertAllFiles() {
       successful++;
 
     } catch (error) {
+      console.error("Image conversion error:", error);
+
       generatedResults.push({
         fileId: item.id,
         fileName: item.file.name,
