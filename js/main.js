@@ -268,6 +268,9 @@ function renderFiles() {
       <div class="file-convert-row">
         <span class="convert-label">CONVERT TO</span>
 
+      <div class="file-convert-row">
+        <span class="convert-label">CONVERT TO</span>
+
         <div class="convert-controls">
           <button
             class="format-picker-trigger"
@@ -280,6 +283,34 @@ function renderFiles() {
           </button>
         </div>
       </div>
+
+      ${["JPG", "WEBP"].includes(item.outputFormat) ? `
+        <div class="compression-controls">
+          <div class="compression-heading">
+            <label for="quality-${item.id}">IMAGE QUALITY</label>
+            <strong class="quality-value">${item.quality ?? 80}%</strong>
+          </div>
+
+          <input
+            id="quality-${item.id}"
+            class="quality-slider"
+            type="range"
+            min="10"
+            max="100"
+            step="5"
+            value="${item.quality ?? 80}"
+            data-action="quality"
+            data-file-id="${item.id}"
+            aria-label="Image quality for ${escapeHTML(item.file.name)}"
+            ${isConverting ? "disabled" : ""}
+          >
+
+          <div class="quality-range-labels">
+            <span>Smaller file</span>
+            <span>Higher quality</span>
+          </div>
+        </div>
+      ` : ""}
     `;
 
     fileList.appendChild(card);
@@ -448,7 +479,9 @@ function closePicker() {
 
 
 /* Image conversion engine */
-async function convertImage(file, outputFormat) {
+async function convertImage(file, outputFormat, quality = 80) {
+  const qualityValue =
+    Math.max(10, Math.min(100, Number(quality) || 80)) / 100;
   const output = imageOutputFormats.find(
     format => format.name === outputFormat
   );
@@ -484,11 +517,7 @@ async function convertImage(file, outputFormat) {
     // Try native WEBP encoding first.
     if (output.name === "WEBP") {
       const nativeBlob = await new Promise(resolve => {
-        canvas.toBlob(
-          resolve,
-          "image/webp",
-          output.quality
-        );
+        canvas.toBlob(resolve, "image/webp", qualityValue);
       });
 
       // Use native encoding if the browser supports it.
@@ -509,7 +538,9 @@ async function convertImage(file, outputFormat) {
           "https://esm.sh/@jsquash/webp@1.5.0"
         );
 
-        const encodedData = await webpModule.encode(imageData);
+        const encodedData = await webpModule.encode(imageData, {
+          quality: Math.round(qualityValue * 100)
+        });
         const bytes = new Uint8Array(encodedData);
 
         // Verify that the output really is a WEBP file.
@@ -552,8 +583,7 @@ async function convertImage(file, outputFormat) {
           }
         },
         output.mimeType,
-        output.quality
-      );
+        output.name === "JPG" ? qualityValue : undefined
     });
 
     if (blob.type !== output.mimeType) {
@@ -1167,7 +1197,8 @@ async function convertAllFiles() {
     try {
       const blob = await convertImage(
         item.file,
-        item.outputFormat
+        item.outputFormat,
+        item.quality
       );
 
       const output = imageOutputFormats.find(
@@ -1289,6 +1320,24 @@ fileList.addEventListener("click", event => {
   if (action === "format") {
     openFormatPicker(fileId);
   }
+});
+
+fileList.addEventListener("input", event => {
+  if (isConverting) return;
+
+  const slider = event.target.closest('input[data-action="quality"]');
+  if (!slider) return;
+
+  const item = selectedFiles.find(file => file.id === slider.dataset.fileId);
+  if (!item) return;
+
+  item.quality = Number(slider.value);
+
+  const value = slider
+    .closest(".compression-controls")
+    ?.querySelector(".quality-value");
+
+  if (value) value.textContent = `${item.quality}%`;
 });
 
 clearFilesButton.addEventListener("click", () => {
