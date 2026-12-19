@@ -860,7 +860,22 @@ async function convertDocxToPdf(file) {
   // Convert extracted HTML into PDFMake-compatible content.
   const convertedContent = window.htmlToPdfmake(cleanHtml, {
     window,
-    tableAutoSize: true
+    tableAutoSize: true,
+  
+    defaultStyles: {
+      h1: { fontSize: 16, bold: true, marginBottom: 5 },
+      h2: { fontSize: 14, bold: true, marginBottom: 5 },
+      h3: { fontSize: 12, bold: true, marginBottom: 4 },
+      h4: { fontSize: 11, bold: true, marginBottom: 4 },
+      h5: { fontSize: 10, bold: true, marginBottom: 3 },
+      h6: { fontSize: 9.5, bold: true, marginBottom: 3 },
+  
+      p: { margin: [0, 2, 0, 5] },
+      ul: { marginBottom: 4, marginLeft: 5 },
+      li: { marginLeft: 4 },
+      table: { marginBottom: 5 },
+      th: { bold: true, fillColor: "#EEEEEE" }
+    }
   });
 
   const hasContent = Array.isArray(convertedContent)
@@ -879,7 +894,7 @@ async function convertDocxToPdf(file) {
 
     defaultStyle: {
       font: "Roboto",
-      fontSize: 10
+      fontSize: 9.5
     }
   };
 
