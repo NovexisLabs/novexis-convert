@@ -838,6 +838,61 @@ function sanitizeDocxHtml(html) {
   return parsed.body.innerHTML;
 }
 
+async function constrainPdfImages(content) {
+  const maxWidth = 400;
+  const maxHeight = 500;
+
+  async function visit(value) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        await visit(item);
+      }
+      return;
+    }
+
+    if (!value || typeof value !== "object") return;
+
+    if (
+      typeof value.image === "string" &&
+      value.image.startsWith("data:image/")
+    ) {
+      let bitmap = null;
+
+      try {
+        const response = await fetch(value.image);
+        const blob = await response.blob();
+
+        bitmap = await createImageBitmap(blob);
+
+        const scale = Math.min(
+          1,
+          maxWidth / bitmap.width,
+          maxHeight / bitmap.height
+        );
+
+        if (scale < 1) {
+          value.width = Math.round(bitmap.width * scale);
+          delete value.height;
+        }
+
+      } catch (error) {
+        console.warn("Could not resize DOCX image:", error);
+
+      } finally {
+        bitmap?.close?.();
+      }
+    }
+
+    for (const [key, child] of Object.entries(value)) {
+      if (key !== "image") {
+        await visit(child);
+      }
+    }
+  }
+
+  await visit(content);
+}
+
 async function convertDocxToPdf(file) {
   await loadDocumentLibraries();
 
@@ -877,6 +932,8 @@ async function convertDocxToPdf(file) {
       th: { bold: true, fillColor: "#EEEEEE" }
     }
   });
+
+  await constrainPdfImages(convertedContent);
 
   const hasContent = Array.isArray(convertedContent)
     ? convertedContent.length > 0
