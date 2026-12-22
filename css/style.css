@@ -285,6 +285,52 @@ button:disabled {
   gap: 12px;
 }
 
+/* Image compression controls */
+.compression-controls {
+  margin-top: 14px;
+  padding: 13px 14px;
+  border: 1px solid #e7eef8;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.compression-heading {
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.compression-heading label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.quality-value {
+  color: var(--blue-dark);
+  font-size: 13px;
+}
+
+.quality-slider {
+  width: 100%;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+
+.quality-slider:disabled {
+  cursor: not-allowed;
+}
+
+.quality-range-labels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .convert-label {
   color: var(--muted);
   font-size: 11px;
