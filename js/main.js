@@ -571,7 +571,7 @@ async function convertImage(file, outputFormat, quality = 80) {
         );
       }
     }
-
+    
     // Standard PNG and JPG conversion.
     const blob = await new Promise((resolve, reject) => {
       canvas.toBlob(
@@ -584,6 +584,7 @@ async function convertImage(file, outputFormat, quality = 80) {
         },
         output.mimeType,
         output.name === "JPG" ? qualityValue : undefined
+      );
     });
 
     if (blob.type !== output.mimeType) {
@@ -1053,9 +1054,29 @@ function renderResults() {
     title.textContent = result.fileName;
 
     const meta = document.createElement("span");
-    meta.textContent = result.error
-      ? `Conversion failed: ${result.error}`
-      : `${result.format} · ${formatFileSize(result.size)}`;
+    if (result.error) {
+      meta.textContent = `Conversion failed: ${result.error}`;
+    } else {
+      let details = `${result.format} · ${formatFileSize(result.size)}`;
+
+      if (Number.isFinite(result.originalSize) && result.originalSize > 0) {
+        if (result.size < result.originalSize) {
+          const reduction = Math.round(
+            (1 - result.size / result.originalSize) * 100
+          );
+          details += ` · ${reduction}% smaller (was ${formatFileSize(result.originalSize)})`;
+        } else if (result.size > result.originalSize) {
+          const increase = Math.round(
+            (result.size / result.originalSize - 1) * 100
+          );
+          details += ` · ${increase}% larger (was ${formatFileSize(result.originalSize)})`;
+        } else {
+          details += " · Same size as original";
+        }
+      }
+
+      meta.textContent = details;
+    }
 
     details.appendChild(title);
     details.appendChild(meta);
@@ -1220,6 +1241,7 @@ async function convertAllFiles() {
         fileName: outputFileName,
         format: item.outputFormat,
         size: blob.size,
+        originalSize: item.file.size,
         blob,
         url
       });
