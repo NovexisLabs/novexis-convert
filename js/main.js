@@ -292,7 +292,7 @@ function renderFiles() {
   fileQueue.hidden = count === 0;
 
   const supportedFileCount = selectedFiles.filter(isSupportedImage).length;
-  globalFormatRow.hidden = supportedFileCount === 0;
+  globalFormatRow.hidden = supportedFileCount < 2;
   globalFormatButton.disabled = isConverting || supportedFileCount === 0;
   globalFormatButton.querySelector("span").textContent =
     globalOutputFormat || "Convert to";
