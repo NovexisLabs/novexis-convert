@@ -73,15 +73,13 @@ const imageOutputFormats = [
     name: "JPG",
     extension: "jpg",
     mimeType: "image/jpeg",
-    description: "JPEG image",
-    quality: 0.92
+    description: "JPEG image"
   },
   {
     name: "WEBP",
     extension: "webp",
     mimeType: "image/webp",
-    description: "Web image",
-    quality: 0.92
+    description: "Web image"
   }
 ];
 
@@ -106,6 +104,8 @@ const formatCatalog = [
   { name: "PNG", category: "Images", description: "PNG image" },
   { name: "JPG", category: "Images", description: "JPEG image" },
   { name: "WEBP", category: "Images", description: "Web image" },
+  { name: "JPEG", category: "Images", description: "JPEG image" },
+  { name: "BMP", category: "Images", description: "Bitmap image" },
 
   { name: "MP3", category: "Audio", description: "MP3 audio" },
   { name: "WAV", category: "Audio", description: "WAV audio" },
@@ -204,8 +204,7 @@ function addFiles(files) {
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       file,
       extension: getExtension(file.name),
-      outputFormat: null,
-      quality: 80
+      outputFormat: null
     };
 
     // New supported files inherit the current global format.
@@ -268,9 +267,6 @@ function renderFiles() {
       <div class="file-convert-row">
         <span class="convert-label">CONVERT TO</span>
 
-      <div class="file-convert-row">
-        <span class="convert-label">CONVERT TO</span>
-
         <div class="convert-controls">
           <button
             class="format-picker-trigger"
@@ -283,34 +279,6 @@ function renderFiles() {
           </button>
         </div>
       </div>
-
-      ${["JPG", "WEBP"].includes(item.outputFormat) ? `
-        <div class="compression-controls">
-          <div class="compression-heading">
-            <label for="quality-${item.id}">IMAGE QUALITY</label>
-            <strong class="quality-value">${item.quality ?? 80}%</strong>
-          </div>
-
-          <input
-            id="quality-${item.id}"
-            class="quality-slider"
-            type="range"
-            min="10"
-            max="100"
-            step="5"
-            value="${item.quality ?? 80}"
-            data-action="quality"
-            data-file-id="${item.id}"
-            aria-label="Image quality for ${escapeHTML(item.file.name)}"
-            ${isConverting ? "disabled" : ""}
-          >
-
-          <div class="quality-range-labels">
-            <span>Smaller file</span>
-            <span>Higher quality</span>
-          </div>
-        </div>
-      ` : ""}
     `;
 
     fileList.appendChild(card);
@@ -479,9 +447,8 @@ function closePicker() {
 
 
 /* Image conversion engine */
-async function convertImage(file, outputFormat, quality = 80) {
-  const qualityValue =
-    Math.max(10, Math.min(100, Number(quality) || 80)) / 100;
+async function convertImage(file, outputFormat) {
+  const qualityValue = 0.8;
   const output = imageOutputFormats.find(
     format => format.name === outputFormat
   );
@@ -1218,8 +1185,7 @@ async function convertAllFiles() {
     try {
       const blob = await convertImage(
         item.file,
-        item.outputFormat,
-        item.quality
+        item.outputFormat
       );
 
       const output = imageOutputFormats.find(
@@ -1344,23 +1310,6 @@ fileList.addEventListener("click", event => {
   }
 });
 
-fileList.addEventListener("input", event => {
-  if (isConverting) return;
-
-  const slider = event.target.closest('input[data-action="quality"]');
-  if (!slider) return;
-
-  const item = selectedFiles.find(file => file.id === slider.dataset.fileId);
-  if (!item) return;
-
-  item.quality = Number(slider.value);
-
-  const value = slider
-    .closest(".compression-controls")
-    ?.querySelector(".quality-value");
-
-  if (value) value.textContent = `${item.quality}%`;
-});
 
 clearFilesButton.addEventListener("click", () => {
   if (isConverting) return;
