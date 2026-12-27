@@ -1024,48 +1024,30 @@ function renderResults() {
     if (result.error) {
       meta.textContent = `Conversion failed: ${result.error}`;
     } else {
-      let details = `${result.format} · ${formatFileSize(result.size)}`;
+      meta.textContent = `${result.format} · ${formatFileSize(result.size)}`;
+    }
 
-      if (Number.isFinite(result.originalSize) && result.originalSize > 0) {
-        if (result.size < result.originalSize) {
-          const reduction = Math.round(
-            (1 - result.size / result.originalSize) * 100
-          );
-          details += ` · ${reduction}% smaller (was ${formatFileSize(result.originalSize)})`;
-        } else if (result.size > result.originalSize) {
-          const increase = Math.round(
-            (result.size / result.originalSize - 1) * 100
-          );
-          details += ` · ${increase}% larger (was ${formatFileSize(result.originalSize)})`;
-        } else {
-          details += " · Same size as original";
+        details.appendChild(title);
+        details.appendChild(meta);
+        row.appendChild(details);
+
+        if (result.url) {
+          const downloadLink = document.createElement("a");
+
+          downloadLink.className = "download-button";
+          downloadLink.dataset.resultIndex = index;
+          downloadLink.href = result.url;
+          downloadLink.download = result.fileName;
+          downloadLink.textContent = "Download";
+
+          row.appendChild(downloadLink);
         }
-      }
 
-      meta.textContent = details;
+        resultList.appendChild(row);
+      });
+
+      resultSection.hidden = generatedResults.length === 0;
     }
-
-    details.appendChild(title);
-    details.appendChild(meta);
-    row.appendChild(details);
-
-    if (result.url) {
-      const downloadLink = document.createElement("a");
-
-      downloadLink.className = "download-button";
-      downloadLink.dataset.resultIndex = index;
-      downloadLink.href = result.url;
-      downloadLink.download = result.fileName;
-      downloadLink.textContent = "Download";
-
-      row.appendChild(downloadLink);
-    }
-
-    resultList.appendChild(row);
-  });
-
-  resultSection.hidden = generatedResults.length === 0;
-}
 
 /* Convert all selected files */
 async function convertAllFiles() {
@@ -1207,7 +1189,6 @@ async function convertAllFiles() {
         fileName: outputFileName,
         format: item.outputFormat,
         size: blob.size,
-        originalSize: item.file.size,
         blob,
         url
       });
