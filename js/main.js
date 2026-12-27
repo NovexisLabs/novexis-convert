@@ -59,7 +59,8 @@ const supportedImageInputs = new Set([
 ]);
 
 const supportedDocumentInputs = new Set([
-  "DOCX"
+  "DOCX",
+  "TXT"
 ]);
 
 const imageOutputFormats = [
@@ -220,7 +221,7 @@ function addFiles(files) {
 
   if (selectedFiles.some(item => !isSupportedFile(item))) {
     statusMessage.textContent =
-      "Image conversion is available now. Other file converters are coming later.";
+    "Image, DOCX, and TXT conversion is available now. Other file converters are coming later.";
   }
 
   renderFiles();
@@ -406,8 +407,9 @@ function renderFormatOptions() {
     pickerNote.textContent =
       "This format will be applied to all supported image files. You can still change individual formats afterward.";
   } else if (isSupportedDocument(item)) {
-    pickerNote.textContent =
-      "Convert your DOCX document into a PDF. Complex Word formatting may vary.";
+  pickerNote.textContent = item.extension === "TXT"
+    ? "Convert your plain text file into a PDF. Line breaks and paragraphs will be preserved."
+    : "Convert your DOCX document into a PDF. Complex Word formatting may vary.";
   } else {
     pickerNote.textContent =
       "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
@@ -974,6 +976,56 @@ async function convertDocxToPdf(file) {
   return pdfBlob;
 }
 
+/* TXT to PDF conversion engine */
+async function convertTxtToPdf(file) {
+  await loadDocumentLibraries();
+
+  const text = (await file.text())
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\0/g, "");
+
+  if (!text.trim()) {
+    throw new Error("This text file appears to be empty.");
+  }
+
+  const docDefinition = {
+    pageSize: "A4",
+    pageMargins: [40, 50, 40, 50],
+
+    content: [
+      {
+        text,
+        fontSize: 10,
+        lineHeight: 1.25
+      }
+    ],
+
+    defaultStyle: {
+      font: "Roboto",
+      fontSize: 10
+    }
+  };
+
+  const pdfBlob = await new Promise((resolve, reject) => {
+    try {
+      window.pdfMake
+        .createPdf(docDefinition)
+        .getBlob(blob => {
+          if (blob && blob.size > 0) {
+            resolve(blob);
+          } else {
+            reject(new Error("PDF generation returned an empty file."));
+          }
+        });
+    } catch (error) {
+      reject(error);
+    }
+  });
+
+  return pdfBlob;
+}
+
 /* Results */
 function clearGeneratedResults() {
   generatedResults.forEach(result => {
@@ -1068,7 +1120,7 @@ async function convertAllFiles() {
     item => isSupportedImage(item) && item.outputFormat === "PDF"
   );
 
-  const docxItems = filesToConvert.filter(
+  const documentItems = filesToConvert.filter(
     item => isSupportedDocument(item) && item.outputFormat === "PDF"
   );
 
@@ -1116,18 +1168,21 @@ async function convertAllFiles() {
     renderResults();
   }
 
-  // Convert each DOCX document into its own PDF.
-  for (let index = 0; index < docxItems.length; index++) {
-    const item = docxItems[index];
+  // Convert each DOCX or TXT document into its own PDF.
+  for (let index = 0; index < documentItems.length; index++) {
+    const item = documentItems[index];
 
     statusMessage.textContent =
-      `Converting DOCX ${index + 1} of ${docxItems.length} to PDF...`;
+      `Converting ${item.extension} ${index + 1} of ${documentItems.length} to PDF...`;
 
     const outputFileName =
       `${item.file.name.replace(/\.[^.]+$/, "")}.pdf`;
 
     try {
-      const blob = await convertDocxToPdf(item.file);
+      const blob = item.extension === "TXT"
+        ? await convertTxtToPdf(item.file)
+        : await convertDocxToPdf(item.file);
+
       const url = URL.createObjectURL(blob);
 
       generatedResults.push({
@@ -1142,13 +1197,13 @@ async function convertAllFiles() {
       successful++;
 
     } catch (error) {
-      console.error("DOCX conversion error:", error);
+      console.error(`${item.extension} conversion error:`, error);
 
       generatedResults.push({
         fileId: item.id,
         fileName: outputFileName,
         format: "PDF",
-        error: error.message || "Unknown DOCX conversion error"
+        error: error.message || "Unknown document conversion error"
       });
 
       failed++;
