@@ -60,7 +60,8 @@ const supportedImageInputs = new Set([
 
 const supportedDocumentInputs = new Set([
   "DOCX",
-  "TXT"
+  "TXT",
+  "PDF"
 ]);
 
 const imageOutputFormats = [
@@ -89,6 +90,13 @@ const pdfOutputFormat = {
   extension: "pdf",
   mimeType: "application/pdf",
   description: "PDF document"
+};
+
+const txtOutputFormat = {
+  name: "TXT",
+  extension: "txt",
+  mimeType: "text/plain;charset=utf-8",
+  description: "Plain text"
 };
 
 const availableImageOutputFormats = [
@@ -221,7 +229,7 @@ function addFiles(files) {
 
   if (selectedFiles.some(item => !isSupportedFile(item))) {
     statusMessage.textContent =
-    "Image, DOCX, and TXT conversion is available now. Other file converters are coming later.";
+    "Image, DOCX, TXT, and PDF text extraction are available now. Other file converters are coming later.";
   }
 
   renderFiles();
@@ -303,7 +311,9 @@ function renderFiles() {
     item.outputFormat &&
     (
       isSupportedDocument(item)
-        ? item.outputFormat === "PDF"
+        ? item.extension === "PDF"
+          ? item.outputFormat === "TXT"
+          : item.outputFormat === "PDF"
         : availableImageOutputFormats.some(
             format => format.name === item.outputFormat
           )
@@ -400,16 +410,25 @@ function renderFormatOptions() {
   const availableFormats = isGlobalFormatSelection
     ? availableImageOutputFormats
     : isSupportedDocument(item)
-      ? [pdfOutputFormat]
+      ? item.extension === "PDF"
+        ? [txtOutputFormat]
+        : [pdfOutputFormat]
       : availableImageOutputFormats;
 
   if (isGlobalFormatSelection) {
     pickerNote.textContent =
       "This format will be applied to all supported image files. You can still change individual formats afterward.";
   } else if (isSupportedDocument(item)) {
-  pickerNote.textContent = item.extension === "TXT"
-    ? "Convert your plain text file into a PDF. Line breaks and paragraphs will be preserved."
-    : "Convert your DOCX document into a PDF. Complex Word formatting may vary.";
+    if (item.extension === "PDF") {
+      pickerNote.textContent =
+        "Extract selectable text from your PDF. Scanned PDFs may not contain extractable text.";
+    } else if (item.extension === "TXT") {
+      pickerNote.textContent =
+        "Convert your plain text file into a PDF. Line breaks and paragraphs will be preserved.";
+    } else {
+      pickerNote.textContent =
+        "Convert your DOCX document into a PDF. Complex Word formatting may vary.";
+    }
   } else {
     pickerNote.textContent =
       "Images are processed in your browser. Multiple images selected as PDF will be combined into one document.";
@@ -1026,6 +1045,99 @@ async function convertTxtToPdf(file) {
   return pdfBlob;
 }
 
+/* PDF to TXT conversion engine */
+let pdfJsPromise = null;
+
+async function loadPdfJs() {
+  if (!pdfJsPromise) {
+    pdfJsPromise = import(
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs"
+    )
+      .then(pdfjsLib => {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+
+        return pdfjsLib;
+      })
+      .catch(error => {
+        pdfJsPromise = null;
+        console.error("PDF.js loading error:", error);
+
+        throw new Error(
+          "Could not load the PDF text extraction library. Check your internet connection and try again."
+        );
+      });
+  }
+
+  return pdfJsPromise;
+}
+
+async function convertPdfToTxt(file) {
+  const pdfjsLib = await loadPdfJs();
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  let pdf = null;
+
+  try {
+    const loadingTask = pdfjsLib.getDocument({ data });
+    pdf = await loadingTask.promise;
+
+    const pageTexts = [];
+
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const textContent = await page.getTextContent();
+
+      const lines = [];
+      let currentLine = "";
+
+      for (const item of textContent.items) {
+        if (typeof item.str !== "string") continue;
+
+        if (item.str) {
+          if (
+            currentLine &&
+            !/\s$/.test(currentLine) &&
+            !/^\s/.test(item.str)
+          ) {
+            currentLine += " ";
+          }
+
+          currentLine += item.str;
+        }
+
+        if (item.hasEOL) {
+          lines.push(currentLine.trimEnd());
+          currentLine = "";
+        }
+      }
+
+      if (currentLine.trim()) {
+        lines.push(currentLine.trimEnd());
+      }
+
+      pageTexts.push(lines.join("\n"));
+    }
+
+    const extractedText = pageTexts.join("\n\n").trim();
+
+    if (!extractedText) {
+      throw new Error(
+        "No selectable text was found. This PDF may contain scanned images and require OCR."
+      );
+    }
+
+    return new Blob([extractedText], {
+      type: "text/plain;charset=utf-8"
+    });
+
+  } finally {
+    if (pdf) {
+      await pdf.destroy();
+    }
+  }
+}
+
 /* Results */
 function clearGeneratedResults() {
   generatedResults.forEach(result => {
@@ -1124,6 +1236,10 @@ async function convertAllFiles() {
     item => isSupportedDocument(item) && item.outputFormat === "PDF"
   );
 
+  const pdfToTxtItems = filesToConvert.filter(
+    item => item.extension === "PDF" && item.outputFormat === "TXT"
+  );
+
   const imageItems = filesToConvert.filter(
     item => isSupportedImage(item) && item.outputFormat !== "PDF"
   );
@@ -1204,6 +1320,47 @@ async function convertAllFiles() {
         fileName: outputFileName,
         format: "PDF",
         error: error.message || "Unknown document conversion error"
+      });
+
+      failed++;
+    }
+
+    renderResults();
+  }
+
+  // Extract text from each PDF into its own TXT file.
+  for (let index = 0; index < pdfToTxtItems.length; index++) {
+    const item = pdfToTxtItems[index];
+
+    statusMessage.textContent =
+      `Extracting text from PDF ${index + 1} of ${pdfToTxtItems.length}...`;
+
+    const outputFileName =
+      `${item.file.name.replace(/\.[^.]+$/, "")}.txt`;
+
+    try {
+      const blob = await convertPdfToTxt(item.file);
+      const url = URL.createObjectURL(blob);
+
+      generatedResults.push({
+        fileId: item.id,
+        fileName: outputFileName,
+        format: "TXT",
+        size: blob.size,
+        blob,
+        url
+      });
+
+      successful++;
+
+    } catch (error) {
+      console.error("PDF to TXT conversion error:", error);
+
+      generatedResults.push({
+        fileId: item.id,
+        fileName: outputFileName,
+        format: "TXT",
+        error: error.message || "Unknown PDF extraction error"
       });
 
       failed++;
